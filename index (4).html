@@ -1,0 +1,1873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Taskverse — Weekly Task Analyzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* ============================================================
+   TOKENS
+   ============================================================ */
+:root{
+  --bg:#0A0B0E;
+  --panel:#13151A;
+  --raised:#1C1F26;
+  --raised-hover:#23262F;
+  --border:#23262E;
+  --border-soft:#1B1E25;
+
+  --text:#E8E9ED;
+  --text-muted:#7A7F8C;
+  --text-faint:#4A4E59;
+
+  --signal:#5B7FFF;
+  --signal-dim:#5B7FFF26;
+  --signal-glow:#5B7FFF55;
+
+  --critical:#FF6B5B;
+  --critical-dim:#FF6B5B1F;
+  --positive:#3DD68C;
+  --positive-dim:#3DD68C1F;
+  --pending:#FFB454;
+  --pending-dim:#FFB4541F;
+
+  --font-display:'Fraunces', serif;
+  --font-body:'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono:'JetBrains Mono', monospace;
+
+  --radius-sm:8px;
+  --radius-md:12px;
+  --radius-lg:18px;
+
+  --ease:cubic-bezier(.16,1,.3,1);
+  --ease-soft:cubic-bezier(.4,0,.2,1);
+}
+
+*{box-sizing:border-box; margin:0; padding:0;}
+html{scroll-behavior:smooth;}
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:var(--font-body);
+  font-size:14px;
+  line-height:1.5;
+  min-height:100vh;
+  overflow-x:hidden;
+}
+@media (prefers-reduced-motion: reduce){
+  *{animation-duration:0.01ms !important; animation-iteration-count:1 !important; transition-duration:0.01ms !important; scroll-behavior:auto !important;}
+}
+::selection{background:var(--signal-glow); color:#fff;}
+::-webkit-scrollbar{width:10px; height:10px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--raised); border-radius:10px; border:2px solid var(--bg);}
+::-webkit-scrollbar-thumb:hover{background:var(--border);}
+a, button{font-family:inherit; color:inherit;}
+button{cursor:pointer; border:none; background:none; font-size:inherit;}
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex]:focus-visible{
+  outline:2px solid var(--signal); outline-offset:2px; border-radius:4px;
+}
+input, textarea, select{ font-family:inherit; color:var(--text); background:var(--raised); border:1px solid var(--border); }
+
+/* ============================================================
+   AMBIENT BACKGROUND
+   ============================================================ */
+.ambient{ position:fixed; inset:0; z-index:0; pointer-events:none; overflow:hidden; }
+.ambient::before{
+  content:''; position:absolute; top:-20%; left:10%; width:600px; height:600px;
+  background:radial-gradient(circle, var(--signal-dim) 0%, transparent 70%);
+  filter:blur(60px); animation:driftA 26s ease-in-out infinite;
+}
+.ambient::after{
+  content:''; position:absolute; bottom:-15%; right:5%; width:500px; height:500px;
+  background:radial-gradient(circle, #3DD68C14 0%, transparent 70%);
+  filter:blur(70px); animation:driftB 32s ease-in-out infinite;
+}
+@keyframes driftA{ 0%,100%{transform:translate(0,0) scale(1);} 50%{transform:translate(60px,40px) scale(1.1);} }
+@keyframes driftB{ 0%,100%{transform:translate(0,0) scale(1);} 50%{transform:translate(-50px,-30px) scale(1.08);} }
+.noise{
+  position:fixed; inset:0; z-index:1; pointer-events:none; opacity:0.025; mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ============================================================
+   INTRO SEQUENCE
+   ============================================================ */
+#intro{
+  position:fixed; inset:0; z-index:200;
+  background:#000;
+  display:flex; align-items:center; justify-content:center;
+  overflow:hidden;
+}
+#intro.hidden{ display:none; }
+#intro.fading{ animation:introFadeOut .6s var(--ease-soft) forwards; }
+@keyframes introFadeOut{ to{ opacity:0; visibility:hidden; } }
+
+.intro-grid{
+  position:absolute; inset:0;
+  background-image:
+    linear-gradient(#ffffff08 1px, transparent 1px),
+    linear-gradient(90deg, #ffffff08 1px, transparent 1px);
+  background-size:48px 48px;
+  opacity:0;
+  animation:gridIn 1.2s var(--ease-soft) forwards;
+  mask-image:radial-gradient(circle at 50% 50%, black 0%, transparent 75%);
+}
+@keyframes gridIn{ to{ opacity:1; } }
+
+.intro-glow{
+  position:absolute;
+  width:520px; height:520px;
+  background:radial-gradient(circle, var(--signal-glow) 0%, transparent 65%);
+  filter:blur(40px);
+  opacity:0;
+  animation:glowPulse 2.6s var(--ease-soft) forwards;
+}
+@keyframes glowPulse{
+  0%{ opacity:0; transform:scale(0.6); }
+  40%{ opacity:1; transform:scale(1); }
+  100%{ opacity:0.55; transform:scale(1.15); }
+}
+
+.intro-content{
+  position:relative; z-index:2;
+  display:flex; flex-direction:column; align-items:center;
+  gap:22px;
+}
+
+.intro-mark{
+  width:72px; height:72px;
+  border-radius:20px;
+  background:linear-gradient(135deg, var(--signal), #8AA3FF);
+  display:flex; align-items:center; justify-content:center;
+  font-family:var(--font-display); font-weight:700; font-size:34px; color:#fff;
+  box-shadow:0 0 0 1px #ffffff22 inset, 0 20px 60px -10px var(--signal-glow);
+  opacity:0; transform:scale(0.5) rotate(-12deg);
+  animation:markIn .8s var(--ease) 0.25s forwards;
+}
+@keyframes markIn{
+  to{ opacity:1; transform:scale(1) rotate(0deg); }
+}
+
+.intro-rings{
+  position:absolute;
+  width:140px; height:140px;
+}
+.intro-rings svg{ width:100%; height:100%; }
+.intro-ring{
+  fill:none; stroke:var(--signal); stroke-width:1; opacity:0;
+  stroke-dasharray:6 8;
+  transform-origin:center;
+  animation:ringSpin 12s linear infinite, ringFade .6s ease forwards;
+}
+.intro-ring.r2{ stroke:#8AA3FF; animation-duration:18s, .6s; animation-direction:reverse, normal; animation-delay:0s, .5s; }
+@keyframes ringSpin{ to{ transform:rotate(360deg); } }
+@keyframes ringFade{ to{ opacity:0.35; } }
+
+.intro-wordmark{
+  font-family:var(--font-display); font-weight:600; font-size:26px;
+  letter-spacing:-0.01em;
+  opacity:0; transform:translateY(10px);
+  animation:wordIn .7s var(--ease) 0.75s forwards;
+  display:flex; gap:1px;
+}
+.intro-wordmark span{
+  display:inline-block;
+  opacity:0; transform:translateY(8px);
+  animation:letterIn .5s var(--ease-soft) forwards;
+}
+
+.intro-tagline{
+  font-size:12px; color:var(--text-muted);
+  letter-spacing:0.16em; text-transform:uppercase;
+  opacity:0;
+  animation:wordIn .6s var(--ease) 1.5s forwards;
+}
+@keyframes wordIn{ to{ opacity:1; transform:translateY(0); } }
+@keyframes letterIn{ to{ opacity:1; transform:translateY(0); } }
+
+.intro-progress{
+  width:160px; height:2px;
+  background:var(--raised);
+  border-radius:2px;
+  overflow:hidden;
+  margin-top:6px;
+  opacity:0;
+  animation:wordIn .4s var(--ease) 1.7s forwards;
+}
+.intro-progress-fill{
+  height:100%; width:0%;
+  background:linear-gradient(90deg, var(--signal), #8AA3FF);
+  border-radius:2px;
+  animation:introLoad 1.6s var(--ease-soft) 1.8s forwards;
+}
+@keyframes introLoad{ to{ width:100%; } }
+
+.intro-status{
+  font-family:var(--font-mono); font-size:10.5px; color:var(--text-faint);
+  opacity:0;
+  animation:wordIn .4s var(--ease) 1.9s forwards;
+  min-height:14px;
+}
+
+.intro-particles{ position:absolute; inset:0; pointer-events:none; }
+.intro-particle{
+  position:absolute;
+  width:3px; height:3px;
+  background:var(--signal);
+  border-radius:50%;
+  opacity:0;
+  animation:particleFloat linear infinite;
+}
+@keyframes particleFloat{
+  0%{ opacity:0; transform:translateY(0); }
+  10%{ opacity:0.7; }
+  90%{ opacity:0.3; }
+  100%{ opacity:0; transform:translateY(-160px); }
+}
+
+/* ============================================================
+   APP SHELL
+   ============================================================ */
+.app{ position:relative; z-index:2; display:grid; grid-template-columns:240px 1fr 320px; min-height:100vh; opacity:0; }
+.app.ready{ opacity:1; transition:opacity .5s var(--ease-soft); }
+
+/* ---------- LEFT RAIL ---------- */
+.rail{ border-right:1px solid var(--border-soft); padding:24px 16px; display:flex; flex-direction:column; gap:28px; position:sticky; top:0; height:100vh; }
+.brand{ display:flex; align-items:center; gap:10px; padding:0 8px; }
+.brand-mark{
+  width:28px; height:28px; border-radius:8px;
+  background:linear-gradient(135deg, var(--signal), #8AA3FF);
+  display:flex; align-items:center; justify-content:center;
+  font-family:var(--font-display); font-weight:700; font-size:15px; color:#fff;
+  box-shadow:0 0 0 1px #ffffff22 inset, 0 4px 14px var(--signal-glow);
+}
+.brand-name{ font-family:var(--font-display); font-weight:600; font-size:17px; letter-spacing:-0.01em; }
+.conn-dot{ width:6px; height:6px; border-radius:50%; background:var(--text-faint); margin-left:auto; }
+.conn-dot.online{ background:var(--positive); box-shadow:0 0 6px var(--positive); }
+.conn-dot.offline{ background:var(--critical); box-shadow:0 0 6px var(--critical); }
+
+.score-card{ background:var(--panel); border:1px solid var(--border-soft); border-radius:var(--radius-lg); padding:20px 16px; display:flex; flex-direction:column; align-items:center; gap:10px; }
+.score-ring-wrap{ position:relative; width:128px; height:128px; }
+.score-ring-wrap svg{ transform:rotate(-90deg); }
+.score-ring-bg{ fill:none; stroke:var(--raised); stroke-width:8; }
+.score-ring-fg{
+  fill:none; stroke:url(#scoreGrad); stroke-width:8; stroke-linecap:round;
+  stroke-dasharray:351.86; stroke-dashoffset:351.86;
+  transition:stroke-dashoffset 1.4s var(--ease);
+  filter:drop-shadow(0 0 6px var(--signal-glow));
+}
+.score-center{ position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+.score-num{ font-family:var(--font-display); font-size:30px; font-weight:600; letter-spacing:-0.02em; font-variant-numeric:tabular-nums; }
+.score-label{ font-size:10px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em; margin-top:2px; }
+.score-sub{ font-size:12px; color:var(--text-muted); text-align:center; }
+.score-sub strong{ color:var(--text); font-weight:600; }
+
+.nav{ display:flex; flex-direction:column; gap:2px; }
+.nav-item{
+  display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:var(--radius-sm);
+  color:var(--text-muted); font-size:13px; font-weight:500;
+  transition:background .15s var(--ease-soft), color .15s var(--ease-soft); text-align:left; width:100%;
+}
+.nav-item:hover{ background:var(--raised); color:var(--text); }
+.nav-item.active{ background:var(--signal-dim); color:var(--signal); }
+.nav-item svg{ width:16px; height:16px; flex-shrink:0; }
+.nav-item .count{ margin-left:auto; font-family:var(--font-mono); font-size:11px; color:var(--text-faint); }
+.nav-item.active .count{ color:var(--signal); }
+
+.streak-card{
+  margin-top:auto; background:linear-gradient(160deg, var(--raised), var(--panel));
+  border:1px solid var(--border-soft); border-radius:var(--radius-md); padding:14px;
+  display:flex; align-items:center; gap:10px;
+}
+.streak-flame{ font-size:20px; line-height:1; filter:drop-shadow(0 0 8px #FFB45466); }
+.streak-num{ font-family:var(--font-mono); font-weight:600; font-size:16px; }
+.streak-text{ font-size:11px; color:var(--text-muted); }
+
+/* ---------- MAIN COLUMN ---------- */
+.main{ padding:28px 32px 80px; min-width:0; }
+.main-header{ display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:8px; gap:20px; }
+.view-title{ font-family:var(--font-display); font-size:26px; font-weight:600; letter-spacing:-0.015em; }
+.view-sub{ color:var(--text-muted); font-size:13px; margin-top:4px; }
+.header-actions{ display:flex; gap:10px; }
+
+.btn{
+  display:inline-flex; align-items:center; gap:7px; padding:9px 14px; border-radius:var(--radius-sm);
+  font-size:13px; font-weight:600;
+  transition:transform .15s var(--ease-soft), background .15s var(--ease-soft), box-shadow .15s var(--ease-soft);
+}
+.btn svg{ width:14px; height:14px; }
+.btn:active{ transform:scale(0.96); }
+.btn:disabled{ opacity:0.5; cursor:not-allowed; }
+.btn-primary{ background:var(--signal); color:#fff; box-shadow:0 1px 0 #ffffff33 inset, 0 6px 16px -6px var(--signal-glow); }
+.btn-primary:hover:not(:disabled){ background:#6C8DFF; }
+.btn-ghost{ background:var(--raised); border:1px solid var(--border); color:var(--text-muted); }
+.btn-ghost:hover:not(:disabled){ color:var(--text); background:var(--raised-hover); }
+
+.week-strip{
+  display:flex; gap:8px; margin:18px 0 22px; overflow-x:auto; padding-bottom:4px;
+}
+.week-day-tab{
+  flex:1; min-width:96px;
+  background:var(--panel); border:1px solid var(--border-soft); border-radius:var(--radius-md);
+  padding:11px 12px; text-align:left; cursor:pointer;
+  transition:all .15s var(--ease-soft);
+}
+.week-day-tab:hover{ border-color:var(--border); background:var(--raised); }
+.week-day-tab.active{ border-color:var(--signal); background:var(--signal-dim); }
+.week-day-tab.is-today{ box-shadow:0 0 0 1px var(--signal) inset; }
+.wd-name{ font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-faint); }
+.week-day-tab.active .wd-name{ color:var(--signal); }
+.wd-date{ font-family:var(--font-mono); font-size:11px; color:var(--text-muted); margin-top:2px; }
+.wd-bar-track{ height:3px; background:var(--raised); border-radius:3px; margin-top:8px; overflow:hidden; }
+.wd-bar-fill{ height:100%; border-radius:3px; transition:width .5s var(--ease); }
+.wd-bar-fill.done{ background:var(--positive); }
+.wd-bar-fill.partial{ background:var(--pending); }
+.wd-bar-fill.missed{ background:var(--critical); }
+
+.task-list{ display:flex; flex-direction:column; gap:8px; }
+
+.task-card{
+  background:var(--panel); border:1px solid var(--border-soft); border-radius:var(--radius-md);
+  padding:14px 16px; display:flex; align-items:flex-start; gap:14px;
+  transition:border-color .15s var(--ease-soft), background .15s var(--ease-soft);
+  animation:cardIn .3s var(--ease-soft) both;
+}
+@keyframes cardIn{ from{ opacity:0; transform:translateY(6px); } to{ opacity:1; transform:translateY(0); } }
+.task-card:hover{ border-color:var(--border); background:var(--raised); }
+.task-card.status-done{ opacity:0.6; }
+.task-card.status-done .task-title{ text-decoration:line-through; }
+.task-card.status-missed{ border-color:#FF6B5B33; }
+
+.task-check{
+  width:20px; height:20px; flex-shrink:0; border-radius:6px; border:1.5px solid var(--border);
+  margin-top:1px; display:flex; align-items:center; justify-content:center; transition:all .15s var(--ease-soft);
+}
+.task-check.checked{ background:var(--positive); border-color:var(--positive); }
+.task-check.missed{ background:var(--critical-dim); border-color:var(--critical); }
+.task-check svg{ width:12px; height:12px; color:#0A0B0E; opacity:0; transition:opacity .1s; }
+.task-check.checked svg{ opacity:1; }
+.task-check.missed svg{ opacity:1; color:var(--critical); }
+
+.task-body{ flex:1; min-width:0; }
+.task-top{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:3px; }
+.task-title{ font-size:14px; font-weight:600; }
+.status-pill{ font-size:9.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; padding:2px 7px; border-radius:99px; }
+.status-pill.done{ background:var(--positive-dim); color:var(--positive); }
+.status-pill.missed{ background:var(--critical-dim); color:var(--critical); }
+.status-pill.pending{ background:var(--pending-dim); color:var(--pending); }
+
+.task-meta{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:6px; font-size:11.5px; color:var(--text-muted); }
+.task-meta span{ display:flex; align-items:center; gap:4px; }
+.task-meta svg{ width:12px; height:12px; }
+.task-cat{ font-family:var(--font-mono); font-size:10.5px; padding:2px 7px; border-radius:5px; background:var(--raised); color:var(--text-muted); }
+
+.task-progress-row{ display:flex; align-items:center; gap:10px; margin-top:10px; }
+.task-progress-track{ flex:1; height:6px; background:var(--raised); border-radius:6px; overflow:hidden; }
+.task-progress-fill{ height:100%; background:var(--signal); border-radius:6px; transition:width .4s var(--ease); }
+.task-progress-fill.done{ background:var(--positive); }
+.task-progress-num{ font-family:var(--font-mono); font-size:11px; color:var(--text-muted); white-space:nowrap; }
+
+.progress-controls{ display:flex; align-items:center; gap:6px; margin-top:10px; }
+.pc-btn{
+  width:26px; height:26px; border-radius:6px; background:var(--raised); border:1px solid var(--border);
+  display:flex; align-items:center; justify-content:center; color:var(--text-muted);
+  transition:all .15s var(--ease-soft); flex-shrink:0;
+}
+.pc-btn:hover{ color:var(--text); background:var(--raised-hover); }
+.pc-btn svg{ width:13px; height:13px; }
+.pc-input{
+  width:64px; padding:5px 8px; border-radius:6px; font-size:12px; text-align:center;
+  font-family:var(--font-mono);
+}
+.pc-unit{ font-size:11px; color:var(--text-faint); }
+.pc-set-btn{
+  margin-left:auto; font-size:11px; font-weight:600; color:var(--signal); padding:5px 10px;
+  border-radius:6px; background:var(--signal-dim);
+}
+.pc-set-btn:hover{ background:var(--signal-glow); }
+
+.task-actions{ display:flex; gap:4px; opacity:0; transition:opacity .15s; flex-shrink:0; }
+.task-card:hover .task-actions{ opacity:1; }
+.icon-btn{
+  width:26px; height:26px; border-radius:6px; display:flex; align-items:center; justify-content:center;
+  color:var(--text-faint); transition:all .15s var(--ease-soft);
+}
+.icon-btn:hover{ background:var(--border); color:var(--text); }
+.icon-btn svg{ width:14px; height:14px; }
+.icon-btn.danger:hover{ background:var(--critical-dim); color:var(--critical); }
+
+.empty-state{ text-align:center; padding:60px 20px; color:var(--text-faint); }
+.empty-state svg{ width:40px; height:40px; margin-bottom:12px; opacity:0.5; }
+.empty-state p{ font-size:13px; margin-bottom:14px; }
+
+.banner{
+  display:flex; align-items:center; gap:10px;
+  background:var(--panel); border:1px solid var(--border-soft); border-radius:var(--radius-md);
+  padding:12px 16px; margin-bottom:18px; font-size:12.5px; color:var(--text-muted);
+}
+.banner.warn{ border-color:#FF6B5B40; background:var(--critical-dim); color:var(--critical); }
+.banner svg{ width:15px; height:15px; flex-shrink:0; }
+
+/* ---------- RIGHT PANEL ---------- */
+.intel{ border-left:1px solid var(--border-soft); padding:28px 22px; display:flex; flex-direction:column; gap:22px; position:sticky; top:0; height:100vh; overflow-y:auto; }
+.intel-title{ font-family:var(--font-display); font-size:15px; font-weight:600; display:flex; align-items:center; gap:7px; }
+.intel-title .pulse{ width:6px; height:6px; border-radius:50%; background:var(--positive); animation:pulse 2s infinite; }
+@keyframes pulse{ 0%{ box-shadow:0 0 0 0 #3DD68C66; } 70%{ box-shadow:0 0 0 6px #3DD68C00; } 100%{ box-shadow:0 0 0 0 #3DD68C00; } }
+
+.insight-card{
+  background:var(--panel); border:1px solid var(--border-soft); border-radius:var(--radius-md);
+  padding:13px 14px; font-size:12.5px; line-height:1.55; color:var(--text); display:flex; gap:10px;
+}
+.insight-card .ico{ flex-shrink:0; font-size:15px; line-height:1.4; }
+.insight-card b{ color:var(--signal); }
+
+.stat-grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.stat-box{ background:var(--panel); border:1px solid var(--border-soft); border-radius:var(--radius-md); padding:13px 14px; }
+.stat-val{ font-family:var(--font-mono); font-weight:600; font-size:19px; }
+.stat-name{ font-size:10.5px; color:var(--text-muted); margin-top:3px; text-transform:uppercase; letter-spacing:0.05em; }
+
+.week-chart{ background:var(--panel); border:1px solid var(--border-soft); border-radius:var(--radius-md); padding:16px 14px 12px; }
+.week-chart-title{ font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-faint); margin-bottom:14px; }
+.week-bars{ display:flex; align-items:flex-end; gap:8px; height:90px; }
+.week-bar-col{ flex:1; display:flex; flex-direction:column; align-items:center; gap:6px; height:100%; justify-content:flex-end; }
+.week-bar{
+  width:100%; max-width:22px; background:linear-gradient(180deg, var(--signal), #5B7FFF88);
+  border-radius:4px 4px 2px 2px; transition:height 1s var(--ease); height:0; position:relative;
+}
+.week-bar.today{ background:linear-gradient(180deg, #3DD68C, #3DD68C88); }
+.week-bar-label{ font-size:9.5px; color:var(--text-faint); font-family:var(--font-mono); }
+
+/* ---------- MODAL ---------- */
+.modal-overlay{
+  position:fixed; inset:0; z-index:50; background:#000000B0; backdrop-filter:blur(6px);
+  display:flex; align-items:center; justify-content:center; padding:20px;
+  opacity:0; pointer-events:none; transition:opacity .2s var(--ease-soft);
+}
+.modal-overlay.open{ opacity:1; pointer-events:auto; }
+.modal{
+  background:var(--panel); border:1px solid var(--border); border-radius:var(--radius-lg);
+  width:100%; max-width:520px; padding:24px;
+  transform:translateY(16px) scale(0.97); opacity:0; transition:all .25s var(--ease);
+  max-height:88vh; overflow-y:auto;
+}
+.modal-overlay.open .modal{ transform:translateY(0) scale(1); opacity:1; }
+.modal-header{ display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; }
+.modal-title{ font-family:var(--font-display); font-size:18px; font-weight:600; }
+.modal-close{ width:28px; height:28px; border-radius:7px; display:flex; align-items:center; justify-content:center; color:var(--text-muted); }
+.modal-close:hover{ background:var(--raised); color:var(--text); }
+.modal-close svg{ width:16px; height:16px; }
+
+.field{ margin-bottom:14px; }
+.field label{ display:block; font-size:11.5px; font-weight:600; color:var(--text-muted); margin-bottom:6px; text-transform:uppercase; letter-spacing:0.04em; }
+.field input, .field textarea, .field select{ width:100%; padding:10px 12px; border-radius:var(--radius-sm); font-size:13.5px; }
+.field-row{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.field-hint{ font-size:11px; color:var(--text-faint); margin-top:5px; }
+
+.day-target-grid{ display:grid; grid-template-columns:repeat(7,1fr); gap:6px; }
+.day-target-cell{ display:flex; flex-direction:column; gap:5px; align-items:center; }
+.day-target-cell label{ font-size:10px; color:var(--text-faint); text-transform:uppercase; font-weight:700; }
+.day-target-cell input{ width:100%; padding:7px 4px; text-align:center; font-size:12px; font-family:var(--font-mono); }
+
+.modal-footer{ display:flex; justify-content:flex-end; gap:8px; margin-top:20px; }
+
+.fetch-link{
+  display:flex; align-items:center; justify-content:center; padding:12px 8px; background:var(--raised); border:1px solid var(--border);
+  border-radius:var(--radius-sm); color:var(--text); text-decoration:none; font-size:12px; font-weight:600;
+  transition:all .2s var(--ease-soft); cursor:pointer;
+}
+.fetch-link:hover{ background:var(--signal-dim); border-color:var(--signal); color:var(--signal); }
+
+/* toast */
+.toast-stack{ position:fixed; bottom:24px; right:24px; z-index:60; display:flex; flex-direction:column; gap:8px; align-items:flex-end; }
+.toast{
+  background:var(--raised); border:1px solid var(--border); border-radius:var(--radius-sm);
+  padding:11px 16px; font-size:12.5px; font-weight:500; display:flex; align-items:center; gap:8px;
+  box-shadow:0 10px 30px -8px #000000AA; animation:toastIn .3s var(--ease); max-width:300px;
+}
+.toast .dot{ width:6px; height:6px; border-radius:50%; background:var(--positive); flex-shrink:0; }
+.toast.warn .dot{ background:var(--critical); }
+@keyframes toastIn{ from{ opacity:0; transform:translateY(10px); } to{ opacity:1; transform:translateY(0); } }
+.toast.out{ animation:toastOut .25s var(--ease-soft) forwards; }
+@keyframes toastOut{ to{ opacity:0; transform:translateX(20px); } }
+
+@media (max-width: 1180px){ .app{ grid-template-columns:220px 1fr; } .intel{ display:none; } }
+@media (max-width: 820px){
+  .app{ grid-template-columns:1fr; }
+  .rail{ position:relative; height:auto; flex-direction:row; align-items:center; flex-wrap:wrap; padding:16px; border-right:none; border-bottom:1px solid var(--border-soft); }
+  .score-card{ display:none; }
+  .nav{ flex-direction:row; flex-wrap:wrap; flex:1; }
+  .streak-card{ margin-top:0; }
+  .main{ padding:20px 16px 60px; }
+  .field-row{ grid-template-columns:1fr; }
+  .day-target-grid{ grid-template-columns:repeat(4,1fr); row-gap:10px; }
+}
+@media (max-width: 480px){
+  .modal{ max-width:calc(100vw - 24px); padding:16px; margin:0 12px; }
+  .modal-title{ font-size:16px; }
+  .field input, .field textarea, .field select{ font-size:16px; padding:12px; }
+  .field label{ font-size:12px; }
+  .day-target-grid{ grid-template-columns:repeat(3,1fr); gap:8px; row-gap:12px; }
+  .day-target-cell input{ font-size:13px; padding:8px 4px; }
+  .field-row{ grid-template-columns:1fr; gap:8px; }
+  .modal-footer{ flex-direction:column; gap:10px; }
+  .modal-footer .btn{ width:100%; }
+  .btn{ font-size:14px; padding:12px 16px; }
+  .fetch-link{ font-size:11px; padding:10px 6px; }
+}
+</style>
+</head>
+<body>
+
+<!-- ============ CINEMATIC INTRO ============ -->
+<div id="intro">
+  <div class="intro-grid"></div>
+  <div class="intro-glow"></div>
+  <div class="intro-particles" id="introParticles"></div>
+  <div class="intro-content">
+    <div style="position:relative; display:flex; align-items:center; justify-content:center;">
+      <div class="intro-rings">
+        <svg viewBox="0 0 140 140">
+          <circle class="intro-ring" cx="70" cy="70" r="68"/>
+        </svg>
+      </div>
+      <div class="intro-rings">
+        <svg viewBox="0 0 140 140">
+          <circle class="intro-ring r2" cx="70" cy="70" r="58"/>
+        </svg>
+      </div>
+      <div class="intro-mark">T</div>
+    </div>
+    <div class="intro-wordmark" id="introWordmark"></div>
+    <div class="intro-tagline">Weekly Task Analyzer</div>
+    <div class="intro-progress"><div class="intro-progress-fill"></div></div>
+    <div class="intro-status" id="introStatus">Connecting to server…</div>
+  </div>
+</div>
+
+<div class="ambient"></div>
+<div class="noise"></div>
+
+<div class="app" id="app">
+
+  <!-- ============ LEFT RAIL ============ -->
+  <aside class="rail">
+    <div class="brand">
+      <div class="brand-mark">T</div>
+      <div class="brand-name">Taskverse</div>
+      <span class="conn-dot" id="connDot" title="Backend connection"></span>
+    </div>
+
+    <div class="score-card">
+      <div class="score-ring-wrap">
+        <svg width="128" height="128" viewBox="0 0 128 128">
+          <defs>
+            <linearGradient id="scoreGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#5B7FFF"/>
+              <stop offset="100%" stop-color="#8AA3FF"/>
+            </linearGradient>
+          </defs>
+          <circle class="score-ring-bg" cx="64" cy="64" r="56"/>
+          <circle class="score-ring-fg" id="scoreRing" cx="64" cy="64" r="56"/>
+        </svg>
+        <div class="score-center">
+          <div class="score-num" id="scoreNum">0</div>
+          <div class="score-label">Pass rate</div>
+        </div>
+      </div>
+      <div class="score-sub" id="scoreSub">Loading this week…</div>
+    </div>
+
+    <nav class="nav" id="navList">
+      <button class="nav-item active" data-view="today">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>
+        Today <span class="count" id="countToday">0</span>
+      </button>
+      <button class="nav-item" data-view="week">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        This week <span class="count" id="countWeek">0</span>
+      </button>
+      <button class="nav-item" data-view="missed">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6m0-6 6 6"/></svg>
+        Missed <span class="count" id="countMissed">0</span>
+      </button>
+      <button class="nav-item" data-view="done">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 5-5"/></svg>
+        Done <span class="count" id="countDone">0</span>
+      </button>
+    </nav>
+
+    <div class="streak-card">
+      <div class="streak-flame">🔥</div>
+      <div>
+        <div class="streak-num" id="streakNum">0 days</div>
+        <div class="streak-text">All-tasks-done streak</div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ============ MAIN ============ -->
+  <main class="main">
+    <div class="main-header">
+      <div>
+        <div class="view-title" id="viewTitle">Today</div>
+        <div class="view-sub" id="viewSub">—</div>
+      </div>
+      <div class="header-actions">
+        <button class="btn btn-ghost" id="notificationToggle" title="Notifications">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span id="notificationBadge" style="position:absolute; top:0; right:0; background:var(--critical); color:#fff; border-radius:50%; width:18px; height:18px; display:flex; align-items:center; justify-content:center; font-size:10px; font-weight:700;"></span>
+        </button>
+        <button class="btn btn-ghost" id="enablePushBtn" title="Enable phone reminders">
+          📱 Enable push
+        </button>
+        <button class="btn btn-ghost" id="refreshBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 4v6h-6"/></svg>
+          Refresh
+        </button>
+          <button class="btn btn-ghost" id="profileBtn" title="Profile">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5z"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>
+            Profile
+          </button>
+        <button class="btn btn-primary" id="newTaskBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
+          New weekly task
+        </button>
+      </div>
+    </div>
+
+    <div id="bannerSlot"></div>
+
+    <div id="notificationsPanel" style="display:none; background:var(--panel); border:1px solid var(--border-soft); border-radius:var(--radius-md); margin-bottom:18px; max-height:300px; overflow-y:auto;">
+    </div>
+
+    <div class="week-strip" id="weekStrip"></div>
+
+    <div class="task-list" id="taskList"></div>
+  </main>
+
+  <!-- ============ RIGHT INTEL PANEL ============ -->
+  <aside class="intel">
+    <div class="intel-title"><span class="pulse"></span> Insights</div>
+    <div id="insightsList" style="display:flex; flex-direction:column; gap:10px;"></div>
+
+    <div class="insight-card" id="aiInsightsCard">
+      <span class="ico">🤖</span>
+      <span>Loading AI insights…</span>
+    </div>
+
+    <div class="stat-grid">
+      <div class="stat-box">
+        <div class="stat-val" id="statDone">0</div>
+        <div class="stat-name">Done this week</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val" id="statMissed">0</div>
+        <div class="stat-name">Missed this week</div>
+      </div>
+    </div>
+
+    <div class="week-chart">
+      <div class="week-chart-title">Completion % by day</div>
+      <div class="week-bars" id="weekBars"></div>
+    </div>
+
+    <div style="margin-top:24px; padding-top:24px; border-top:1px solid var(--border-soft);">
+      <div class="intel-title" style="margin-bottom:12px;"><span style="display:inline-block; animation:none;">🔗</span> Fetch these</div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+        <a href="https://www.linkedin.com/in/aayush-maheshwari-261173306" target="_blank" class="fetch-link" title="LinkedIn">💼 LinkedIn</a>
+        <a href="https://mail.google.com/mail/u/0/?tab=rm&ogbl#inbox" target="_blank" class="fetch-link" title="Gmail">📧 Gmail</a>
+        <a href="https://leetcode.com/u/Aayush32178/" target="_blank" class="fetch-link" title="LeetCode">💻 LeetCode</a>
+        <a href="https://youtube.com" target="_blank" class="fetch-link" title="YouTube">▶️ YouTube</a>
+        <a href="https://github.com/aayush321-pingi" target="_blank" class="fetch-link" title="GitHub">🐙 GitHub</a>
+        <a href="" target="_blank" class="fetch-link" title="Stack Overflow">🔶 Stack Overflow</a>
+        <a href="https://medium.com" target="_blank" class="fetch-link" title="Medium">📝 Medium</a>
+        <a href="https://twitter.com" target="_blank" class="fetch-link" title="Twitter">𝕏 Twitter</a>
+      </div>
+    </div>
+  </aside>
+
+</div>
+
+<!-- ============ NEW WEEKLY TASK MODAL ============ -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">New weekly task</div>
+      <button class="modal-close" id="modalClose">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="field">
+      <label>Title</label>
+      <input type="text" id="fTitle" placeholder="e.g. Read, Run, Practice guitar" maxlength="120" />
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label>Unit</label>
+        <input type="text" id="fUnit" placeholder="min, pages, reps…" value="min" maxlength="20" />
+      </div>
+      <div class="field">
+        <label>Category</label>
+        <input type="text" id="fCategory" placeholder="e.g. Health" value="General" maxlength="40" />
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Daily reminder time (optional)</label>
+      <input type="time" id="fReminder" />
+    </div>
+
+    <div class="field">
+      <label>Daily target (Sun → Sat)</label>
+      <div class="day-target-grid" id="dayTargetGrid"></div>
+      <div class="field-hint">Set a target value per day — these can step up however you like across the week.</div>
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label>Priority</label>
+        <select id="fPriority" value="medium">
+          <option value="low">Low</option>
+          <option value="medium" selected>Medium</option>
+          <option value="high">High</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Deadline (optional)</label>
+        <input type="date" id="fDeadline" />
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Resource type (optional)</label>
+      <select id="fResourceType">
+        <option value="normal" selected>Normal</option>
+        <option value="video">YouTube / Video</option>
+        <option value="pdf">PDF Document</option>
+        <option value="article">Article</option>
+        <option value="website">Website</option>
+      </select>
+    </div>
+
+    <div id="videoUrlContainer" class="field" style="display:none;">
+      <label>Video URL</label>
+      <input type="url" id="fVideoUrl" placeholder="https://youtube.com/watch?v=..." />
+      <div id="videoPreview" style="margin-top:10px; border-radius:var(--radius-sm); overflow:hidden; background:var(--raised); aspect-ratio:16/9; display:none;"></div>
+    </div>
+
+    <div id="pdfUrlContainer" class="field" style="display:none;">
+      <label>PDF URL</label>
+      <input type="url" id="fPdfUrl" placeholder="https://example.com/document.pdf" />
+      <div id="pdfPreview" style="margin-top:10px; padding:10px; border-radius:var(--radius-sm); background:var(--raised); text-align:center; display:none;">📄 PDF preview available</div>
+    </div>
+
+    <div id="websiteUrlContainer" class="field" style="display:none;">
+      <label>Website URL</label>
+      <input type="url" id="fWebsiteUrl" placeholder="https://example.com" />
+      <div id="websitePreview" style="margin-top:10px; padding:10px; border-radius:var(--radius-sm); background:var(--raised); text-align:center; display:none;">🌐 Website link added</div>
+    </div>
+
+    <div class="field">
+      <label style="display:flex; align-items:center; gap:8px; text-transform:none; font-weight:500; color:var(--text);">
+        <input type="checkbox" id="fVoiceReminder" style="width:18px; height:18px; cursor:pointer; margin:0;" />
+        Enable voice reminder for missed tasks
+      </label>
+    </div>
+
+    <div class="modal-footer">
+      <button class="btn btn-ghost" id="cancelBtn">Cancel</button>
+      <button class="btn btn-primary" id="saveBtn">Create task</button>
+    </div>
+  </div>
+</div>
+
+<!-- Admin modal -->
+<div class="modal-overlay" id="adminOverlay">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Admin access</div>
+      <button class="modal-close" id="adminClose">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="field">
+      <label>Enter admin password</label>
+      <input type="password" id="adminPassword" placeholder="Password" />
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" id="adminCancel">Cancel</button>
+      <button class="btn btn-primary" id="adminSubmit">Unlock</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-stack" id="toastStack"></div>
+
+<script>
+(function(){
+  "use strict";
+
+    /* ============================================================
+      CONFIG — point this at your deployed backend
+      ============================================================ */
+    // Default behavior:
+    // - If `window.TASKVERSE_API_BASE` is set (injectable), use it.
+    // - If on localhost/127.0.0.1 (local dev), always use port 8000 for backend.
+    // - If accessed via local IP on port 8001 (frontend), switch to port 8000 (backend).
+    // - If opened as a local file (file://), fall back to localhost:8000.
+    // - Otherwise use the same origin (for deployed backends on prod).
+    const API_BASE = window.TASKVERSE_API_BASE || (() => {
+      const hostname = location.hostname;
+      const port = location.port;
+      const isLocalhost = hostname === 'localhost' || hostname === '127.0.0.1';
+      const isFrontendPort = port === '8001' || port === '';
+      
+      // Local dev: always use 8000 for backend
+      if(location.protocol === 'file:' || isLocalhost) {
+        return `http://${hostname || '127.0.0.1'}:8000`;
+      }
+      
+      // Local IP on frontend port (8001)? Switch to backend (8000)
+      if(isFrontendPort && /^(192\.|10\.|172\.)/.test(hostname)) {
+        return `http://${hostname}:8000`;
+      }
+      
+      return window.location.origin;
+    })();
+
+  // Dev-mode auth: auto signup/login a single local user and cache the
+  // token. Swap this out for a real login screen later — every API call
+  // already routes through authedFetch() so that's a drop-in change.
+  const DEV_USER_KEY = "taskverse_dev_user_v1";
+  const TOKEN_KEY = "taskverse_token_v1";
+  // Admin password (client-side only). Change as needed.
+  const ADMIN_PASSWORD = "sonal@123";
+  const ADMIN_KEY = "taskverse_admin_v1";
+
+  const DAY_NAMES_SHORT = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const DAY_NAMES_FULL = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+
+  // Fetch these apps
+  const FETCH_APPS = [
+    { name: 'LinkedIn', icon: '💼', url: 'https://linkedin.com' },
+    { name: 'Gmail', icon: '📧', url: 'https://gmail.com' },
+    { name: 'LeetCode', icon: '💻', url: 'https://leetcode.com' },
+    { name: 'YouTube', icon: '▶️', url: 'https://youtube.com' },
+    { name: 'GitHub', icon: '🐙', url: 'https://github.com' },
+    { name: 'Stack Overflow', icon: '🔶', url: 'https://stackoverflow.com' },
+    { name: 'Medium', icon: '📝', url: 'https://medium.com' },
+    { name: 'Twitter', icon: '𝕏', url: 'https://twitter.com' },
+  ];
+
+  /* ============================================================
+     STATE
+     ============================================================ */
+  const state = {
+    token: localStorage.getItem(TOKEN_KEY) || null,
+    weekData: null,        // raw response from /weeks/current
+    analyticsWeek: null,   // raw response from /analytics/week
+    aiInsights: null,      // raw response from /analytics/ai-insights
+    notifications: [],     // list of user notifications
+    streak: 0,
+    view: 'today',
+    selectedDayIndex: null, // null = use "today" computed locally
+    online: false,
+    pushSubscribed: false,
+    vapidPublicKey: null,
+  };
+
+  const $ = sel => document.querySelector(sel);
+  const $$ = sel => Array.from(document.querySelectorAll(sel));
+
+  /* ============================================================
+     API LAYER — matches task_analyzer.py exactly
+     ============================================================ */
+  async function apiFetch(path, options = {}){
+    const headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
+    if(state.token) headers["Authorization"] = "Bearer " + state.token;
+
+    const res = await fetch(API_BASE + path, Object.assign({}, options, { headers }));
+    if(res.status === 401){
+      // token expired/invalid — clear and force re-auth on next load
+      localStorage.removeItem(TOKEN_KEY);
+      state.token = null;
+      throw new Error("Session expired — please reload");
+    }
+    if(!res.ok){
+      let detail = res.statusText;
+      try{ const body = await res.json(); detail = body.detail || detail; }catch(e){}
+      throw new Error(detail);
+    }
+    if(res.status === 204) return null;
+    return res.json();
+  }
+
+  async function ensureAuth(){
+    if(state.token) return;
+
+    let dev = null;
+    try{ dev = JSON.parse(localStorage.getItem(DEV_USER_KEY) || "null"); }catch(e){}
+    if(!dev){
+      const rand = Math.random().toString(36).slice(2,8);
+      dev = { email: `dev-${rand}@taskverse.local`, password: "dev-password-" + rand, name: "Dev User" };
+      localStorage.setItem(DEV_USER_KEY, JSON.stringify(dev));
+    }
+
+    // try login first (in case the dev user already exists on this backend)
+    try{
+      const loginRes = await apiFetch("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email: dev.email, password: dev.password })
+      });
+      state.token = loginRes.access_token;
+      localStorage.setItem(TOKEN_KEY, state.token);
+      return;
+    }catch(e){ /* fall through to signup */ }
+
+    const signupRes = await apiFetch("/auth/signup", {
+      method: "POST",
+      body: JSON.stringify({ name: dev.name, email: dev.email, password: dev.password, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" })
+    });
+    state.token = signupRes.access_token;
+    localStorage.setItem(TOKEN_KEY, state.token);
+  }
+
+  const Api = {
+    currentWeek: () => apiFetch("/weeks/current"),
+    createTask: (payload) => apiFetch("/weeks/current/tasks", { method:"POST", body: JSON.stringify(payload) }),
+    archiveTask: (taskId) => apiFetch(`/tasks/${taskId}`, { method:"DELETE" }),
+    updateProgress: (taskId, payload) => apiFetch(`/tasks/${taskId}/progress`, { method:"POST", body: JSON.stringify(payload) }),
+    analyticsWeek: (weekStart) => apiFetch("/analytics/week" + (weekStart ? `?week_start=${weekStart}` : "")),
+    streak: () => apiFetch("/analytics/streak"),
+    aiInsights: () => apiFetch("/analytics/ai-insights"),
+    history: (weeks) => apiFetch("/analytics/history" + (weeks ? `?weeks=${weeks}` : "")),
+    taskResource: (taskId) => apiFetch(`/tasks/${taskId}/resource`),
+    listNotifications: (unreadOnly) => apiFetch("/notifications" + (unreadOnly ? "?unread_only=true" : "")),
+    markNotificationRead: (notifId) => apiFetch(`/notifications/${notifId}/read`, { method:"POST" }),
+    markAllNotificationsRead: () => apiFetch("/notifications/read-all", { method:"POST" }),
+    pushSubscribe: (payload) => apiFetch("/push/subscribe", { method:"POST", body: JSON.stringify(payload) }),
+    pushUnsubscribe: (payload) => apiFetch("/push/unsubscribe", { method:"POST", body: JSON.stringify(payload) }),
+    vapidPublicKey: () => apiFetch("/auth/vapid-public-key"),
+    health: () => apiFetch("/health"),
+  };
+
+  /* ============================================================
+     INTRO SEQUENCE
+     ============================================================ */
+  function runIntroWordmark(){
+    const word = "Taskverse";
+    const el = $("#introWordmark");
+    el.innerHTML = word.split("").map((ch,i) =>
+      `<span style="animation-delay:${0.78 + i*0.035}s">${ch === ' ' ? '&nbsp;' : ch}</span>`
+    ).join("");
+  }
+
+  function spawnIntroParticles(){
+    const wrap = $("#introParticles");
+    const n = 22;
+    for(let i=0;i<n;i++){
+      const p = document.createElement("div");
+      p.className = "intro-particle";
+      const x = 50 + (Math.random()-0.5) * 50;
+      const delay = Math.random() * 2.4;
+      const dur = 3 + Math.random() * 2.5;
+      p.style.left = x + "%";
+      p.style.top = (55 + Math.random()*20) + "%";
+      p.style.animationDelay = delay + "s";
+      p.style.animationDuration = dur + "s";
+      wrap.appendChild(p);
+    }
+  }
+
+  function setIntroStatus(text){
+    const el = $("#introStatus");
+    if(el) el.textContent = text;
+  }
+
+  async function playIntro(){
+    runIntroWordmark();
+    spawnIntroParticles();
+
+    // Kick off real auth + data fetch *during* the intro animation,
+    // so the intro is covering real work, not just a fake delay.
+    const dataPromise = (async () => {
+      try{
+        setIntroStatus("Authenticating…");
+        await ensureAuth();
+        setIntroStatus("Loading this week…");
+        await loadEverything();
+        state.online = true;
+        setIntroStatus("Ready");
+      }catch(e){
+        console.error(e);
+        state.online = false;
+        setIntroStatus("Offline — check backend URL");
+      }
+    })();
+
+    // Minimum cinematic duration so it never feels like a flicker,
+    // but never blocks longer than necessary either.
+    const minDuration = new Promise(r => setTimeout(r, 2600));
+    await Promise.all([dataPromise, minDuration]);
+
+    const intro = $("#intro");
+    intro.classList.add("fading");
+    setTimeout(() => {
+      intro.classList.add("hidden");
+      $("#app").classList.add("ready");
+      renderAll();
+    }, 600);
+  }
+
+  /* ============================================================
+     DATA LOADING
+     ============================================================ */
+  async function loadEverything(){
+    const [week, analytics, streakRes, insightsRes, notificationsRes, vapidRes] = await Promise.all([
+      Api.currentWeek(),
+      Api.analyticsWeek(),
+      Api.streak(),
+      Api.aiInsights().catch(() => null),
+      Api.listNotifications().catch(() => []),
+      Api.vapidPublicKey().catch(() => null),
+    ]);
+    state.weekData = week;
+    state.analyticsWeek = analytics;
+    state.streak = streakRes.current_streak;
+    state.aiInsights = insightsRes;
+    state.notifications = notificationsRes || [];
+    state.vapidPublicKey = vapidRes?.key;
+    updateConnDot(true);
+  }
+
+  async function refreshAll(){
+    try{
+      await loadEverything();
+      renderAll();
+      toast("Refreshed");
+    }catch(e){
+      updateConnDot(false);
+      toast(e.message || "Couldn't reach the backend", true);
+    }
+  }
+
+  function updateConnDot(online){
+    state.online = online;
+    const dot = $("#connDot");
+    dot.classList.toggle("online", online);
+    dot.classList.toggle("offline", !online);
+    dot.title = online ? "Connected to backend" : "Backend unreachable";
+  }
+
+  /* ============================================================
+     DERIVED HELPERS
+     ============================================================ */
+  function todayDate(){
+    return new Date();
+  }
+  function todayISO(){
+    const d = todayDate();
+    const pad = n => String(n).padStart(2,'0');
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  }
+  function todayDayIndex(){
+    return todayDate().getDay(); // 0=Sun .. 6=Sat — matches backend exactly
+  }
+
+  // Flatten: every task x every daily_target row, tagged with the task it belongs to
+  function flattenTargets(){
+    if(!state.weekData || !state.weekData.exists) return [];
+    const out = [];
+    for(const task of state.weekData.tasks){
+      for(const dt of task.daily_targets){
+        out.push({ task, target: dt });
+      }
+    }
+    return out;
+  }
+
+  function targetsForDayIndex(dayIndex){
+    return flattenTargets().filter(x => x.target.day_index === dayIndex);
+  }
+
+  /* ============================================================
+     RENDER: WEEK STRIP
+     ============================================================ */
+  function renderWeekStrip(){
+    const strip = $("#weekStrip");
+    strip.innerHTML = "";
+    const tIdx = todayDayIndex();
+    const activeIdx = state.selectedDayIndex !== null ? state.selectedDayIndex : tIdx;
+
+    for(let i=0; i<7; i++){
+      const rows = targetsForDayIndex(i);
+      const total = rows.length;
+      const done = rows.filter(r => r.target.status === 'done').length;
+      const missed = rows.filter(r => r.target.status === 'missed').length;
+      const pct = total ? Math.round((done/total)*100) : 0;
+
+      let barClass = 'partial';
+      if(total === 0) barClass = 'partial';
+      else if(done === total) barClass = 'done';
+      else if(missed > 0 && done < total) barClass = 'missed';
+
+      const dayDate = rows[0] ? rows[0].target.day_date : null;
+
+      const tab = document.createElement('button');
+      tab.className = 'week-day-tab' + (i===activeIdx ? ' active' : '') + (i===tIdx ? ' is-today' : '');
+      tab.innerHTML = `
+        <div class="wd-name">${DAY_NAMES_SHORT[i]}</div>
+        <div class="wd-date">${dayDate ? dayDate.slice(5) : '—'}</div>
+        <div class="wd-bar-track"><div class="wd-bar-fill ${barClass}" style="width:${total ? pct : 0}%"></div></div>
+      `;
+      tab.addEventListener('click', () => {
+        state.selectedDayIndex = i;
+        state.view = 'week';
+        renderAll();
+      });
+      strip.appendChild(tab);
+    }
+  }
+
+  /* ============================================================
+     RENDER: TASK LIST
+     ============================================================ */
+  const VIEW_META = {
+    today:  { title:'Today', sub: () => `Targets for ${DAY_NAMES_FULL[todayDayIndex()]}, ${todayISO()}` },
+    week:   { title:'This week', sub: () => 'Tap a day above to inspect it' },
+    missed: { title:'Missed', sub: () => 'Closed days that didn\u2019t hit target' },
+    done:   { title:'Done', sub: () => 'Completed targets this week' },
+  };
+
+  function getRowsForView(){
+    if(!state.weekData || !state.weekData.exists) return [];
+    const all = flattenTargets();
+
+    if(state.view === 'today') return all.filter(x => x.target.day_index === todayDayIndex());
+    if(state.view === 'missed') return all.filter(x => x.target.status === 'missed');
+    if(state.view === 'done') return all.filter(x => x.target.status === 'done');
+    if(state.view === 'week'){
+      const idx = state.selectedDayIndex !== null ? state.selectedDayIndex : todayDayIndex();
+      return all.filter(x => x.target.day_index === idx);
+    }
+    return all;
+  }
+
+  function renderTaskList(){
+    const meta = VIEW_META[state.view];
+    $("#viewTitle").textContent = state.view === 'week' && state.selectedDayIndex !== null
+      ? DAY_NAMES_FULL[state.selectedDayIndex]
+      : meta.title;
+    $("#viewSub").textContent = meta.sub();
+
+    const listEl = $("#taskList");
+    listEl.innerHTML = "";
+
+    if(!state.weekData){
+      listEl.innerHTML = emptyState("Loading…");
+      return;
+    }
+
+    if(!state.weekData.exists){
+      const isSunday = state.weekData.is_sunday;
+      listEl.innerHTML = `<div class="empty-state">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <p>${isSunday ? 'It\u2019s Sunday — set up this week\u2019s plan.' : 'No week plan exists yet. Create your first weekly task to get started.'}</p>
+      </div>`;
+      return;
+    }
+
+    const rows = getRowsForView();
+    // update nav counts
+    const all = flattenTargets();
+    $("#countToday").textContent = all.filter(x=>x.target.day_index===todayDayIndex()).length;
+    $("#countWeek").textContent = all.length;
+    $("#countMissed").textContent = all.filter(x=>x.target.status==='missed').length;
+    $("#countDone").textContent = all.filter(x=>x.target.status==='done').length;
+
+    $$('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === state.view));
+
+    if(rows.length === 0){
+      listEl.innerHTML = emptyState("Nothing here for this view.");
+      return;
+    }
+
+    rows.forEach((row, i) => listEl.appendChild(buildTaskCard(row, i)));
+  }
+
+  function emptyState(msg){
+    return `<div class="empty-state">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      <p>${msg}</p>
+    </div>`;
+  }
+
+  function buildTaskCard({ task, target }, i){
+    const card = document.createElement('div');
+    card.className = 'task-card status-' + target.status;
+    card.style.animationDelay = (i * 0.03) + 's';
+
+    const isClosed = target.status === 'missed';
+    const pct = target.target_value > 0 ? Math.min(100, Math.round((target.progress_value/target.target_value)*100)) : 0;
+
+    let checkClass = '';
+    let checkIcon = '<path d="M20 6 9 17l-5-5"/>';
+    if(target.status === 'done'){ checkClass = 'checked'; }
+    else if(target.status === 'missed'){ checkClass = 'missed'; checkIcon = '<path d="M18 6 6 18M6 6l12 12"/>'; }
+
+    card.innerHTML = `
+      <div class="task-check ${checkClass}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">${checkIcon}</svg>
+      </div>
+      <div class="task-body">
+        <div class="task-top">
+          <span class="task-title">${escapeHtml(task.title)}</span>
+          <span class="status-pill ${target.status}">${target.status}</span>
+        </div>
+        <div class="task-meta">
+          <span class="task-cat">${escapeHtml(task.category)}</span>
+          <span>${DAY_NAMES_FULL[target.day_index]} · ${target.day_date}</span>
+          ${task.reminder_time ? `<span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v4l3 3M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>${task.reminder_time}</span>` : ''}
+        </div>
+        <div class="task-progress-row">
+          <div class="task-progress-track"><div class="task-progress-fill ${target.status==='done'?'done':''}" style="width:${pct}%"></div></div>
+          <div class="task-progress-num">${formatNum(target.progress_value)} / ${formatNum(target.target_value)} ${escapeHtml(task.unit)}</div>
+        </div>
+        ${!isClosed ? `
+        <div class="progress-controls">
+          <button class="pc-btn step-down" title="Decrease">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12h14"/></svg>
+          </button>
+          <input type="number" class="pc-input" value="${stepFor(target.target_value)}" min="0" step="any" />
+          <button class="pc-btn step-up" title="Increase">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <span class="pc-unit">${escapeHtml(task.unit)}</span>
+          <button class="pc-set-btn">Log</button>
+        </div>` : ''}
+      </div>
+      <div class="task-actions">
+        <button class="icon-btn danger del-btn" title="Archive task">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0-1 14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 6"/></svg>
+        </button>
+      </div>
+    `;
+
+    if(!isClosed){
+      const input = card.querySelector('.pc-input');
+      card.querySelector('.step-up').addEventListener('click', () => {
+        const cur = parseFloat(input.value) || 0;
+        input.value = roundClean(cur + stepFor(target.target_value));
+      });
+      card.querySelector('.step-down').addEventListener('click', () => {
+        const cur = parseFloat(input.value) || 0;
+        input.value = Math.max(0, roundClean(cur - stepFor(target.target_value)));
+      });
+      card.querySelector('.pc-set-btn').addEventListener('click', () => {
+        const val = parseFloat(input.value);
+        if(isNaN(val) || val < 0) return;
+        logProgress(task.id, target.day_date, val);
+      });
+    }
+    card.querySelector('.del-btn').addEventListener('click', () => archiveTask(task.id, task.title));
+
+    return card;
+  }
+
+  function stepFor(targetValue){
+    // sensible increment relative to the target size
+    if(targetValue <= 10) return 1;
+    if(targetValue <= 50) return 5;
+    if(targetValue <= 200) return 10;
+    return Math.round(targetValue / 20);
+  }
+  function roundClean(n){ return Math.round(n * 100) / 100; }
+  function formatNum(n){ return Number.isInteger(n) ? n : roundClean(n); }
+  function escapeHtml(s){ const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+
+  /* ============================================================
+     ACTIONS — wired directly to your FastAPI endpoints
+     ============================================================ */
+  async function logProgress(taskId, dayDate, absoluteValue){
+    try{
+      const res = await Api.updateProgress(taskId, { day_date: dayDate, progress_value: absoluteValue, set_absolute: true });
+      // patch local state so UI updates instantly without a full refetch
+      for(const task of state.weekData.tasks){
+        if(task.id !== taskId) continue;
+        for(const dt of task.daily_targets){
+          if(dt.day_date === dayDate){
+            dt.progress_value = res.progress_value;
+            dt.status = res.status;
+            dt.completed_at = res.completed_at;
+          }
+        }
+      }
+      if(res.status === 'done') toast('Logged — marked done ✓');
+      else toast('Progress logged');
+      renderAll();
+      refreshAnalyticsOnly();
+    }catch(e){
+      toast(e.message || 'Couldn\u2019t save progress', true);
+    }
+  }
+
+  async function archiveTask(taskId, title){
+    try{
+      await Api.archiveTask(taskId);
+      state.weekData.tasks = state.weekData.tasks.filter(t => t.id !== taskId);
+      renderAll();
+      toast('Archived "' + (title.length>30 ? title.slice(0,30)+'…' : title) + '"', true);
+      refreshAnalyticsOnly();
+    }catch(e){
+      toast(e.message || 'Couldn\u2019t archive task', true);
+    }
+  }
+
+  async function refreshAnalyticsOnly(){
+    try{
+      const [analytics, streakRes, insightsRes] = await Promise.all([Api.analyticsWeek(), Api.streak(), Api.aiInsights().catch(() => null)]);
+      state.analyticsWeek = analytics;
+      state.streak = streakRes.current_streak;
+      if(insightsRes) state.aiInsights = insightsRes;
+      renderIntel();
+      renderWeekStrip();
+      renderAiInsights();
+    }catch(e){ /* non-fatal */ }
+  }
+
+  async function refreshNotifications(){
+    try{
+      state.notifications = await Api.listNotifications();
+      updateNotificationBadge();
+    }catch(e){ /* non-fatal */ }
+  }
+
+  function updateNotificationBadge(){
+    const badge = $("#notificationBadge");
+    const unread = state.notifications.filter(n => !n.read).length;
+    if(badge) badge.textContent = unread > 0 ? unread : '';
+  }
+
+  /* ============================================================
+     CREATE TASK MODAL
+     ============================================================ */
+  function buildDayTargetGrid(){
+    const grid = $("#dayTargetGrid");
+    grid.innerHTML = DAY_NAMES_SHORT.map((d,i) => `
+      <div class="day-target-cell">
+        <label>${d}</label>
+        <input type="number" class="day-target-input" data-day="${i}" min="0" step="any" placeholder="0" />
+      </div>
+    `).join("");
+  }
+
+  function openModal(){
+    $("#fTitle").value = "";
+    $("#fUnit").value = "min";
+    $("#fCategory").value = "General";
+    $("#fReminder").value = "";
+    $("#fPriority").value = "medium";
+    $("#fDeadline").value = "";
+    $("#fResourceType").value = "normal";
+    $("#fVideoUrl").value = "";
+    $("#fPdfUrl").value = "";
+    $("#fWebsiteUrl").value = "";
+    $("#fVoiceReminder").checked = false;
+    $$(".day-target-input").forEach(inp => inp.value = "");
+    updateResourceFields();
+    $("#modalOverlay").classList.add("open");
+    setTimeout(() => $("#fTitle").focus(), 100);
+  }
+  function closeModal(){ $("#modalOverlay").classList.remove("open"); }
+
+  function updateResourceFields(){
+    const type = $("#fResourceType").value;
+    $("#videoUrlContainer").style.display = type === "video" ? "block" : "none";
+    $("#pdfUrlContainer").style.display = type === "pdf" ? "block" : "none";
+    $("#websiteUrlContainer").style.display = type === "website" ? "block" : "none";
+    updateLivePreview();
+  }
+
+  function updateLivePreview(){
+    const videoUrl = $("#fVideoUrl").value.trim();
+    const pdfUrl = $("#fPdfUrl").value.trim();
+    const videoPreview = $("#videoPreview");
+    const pdfPreview = $("#pdfPreview");
+    
+    if(videoUrl && videoUrl.includes('youtube')){
+      const videoId = videoUrl.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\n?#]+)/)?.[1];
+      if(videoId){
+        videoPreview.innerHTML = `<iframe width="100%" height="100%" src="https://www.youtube.com/embed/${videoId}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+        videoPreview.style.display = "block";
+      }else{
+        videoPreview.style.display = "none";
+      }
+    }else{
+      videoPreview.style.display = "none";
+    }
+    
+    if(pdfUrl){
+      pdfPreview.textContent = "📄 PDF: " + new URL(pdfUrl).pathname.split('/').pop();
+      pdfPreview.style.display = "block";
+    }else{
+      pdfPreview.style.display = "none";
+    }
+  }
+
+  async function saveNewTask(){
+    const title = $("#fTitle").value.trim();
+    if(!title){ $("#fTitle").focus(); return; }
+
+    const daily_targets = $$(".day-target-input").map(inp => ({
+      day_index: parseInt(inp.dataset.day),
+      target_value: parseFloat(inp.value)
+    }));
+
+    if(daily_targets.some(d => isNaN(d.target_value) || d.target_value <= 0)){
+      toast('Set a target greater than 0 for every day', true);
+      return;
+    }
+
+    const resourceType = $("#fResourceType").value;
+    const payload = {
+      title,
+      unit: $("#fUnit").value.trim() || "min",
+      category: $("#fCategory").value.trim() || "General",
+      reminder_time: $("#fReminder").value || null,
+      priority: $("#fPriority").value || "medium",
+      deadline_date: $("#fDeadline").value || null,
+      task_type: resourceType,
+      video_url: resourceType === "video" ? $("#fVideoUrl").value.trim() || null : null,
+      pdf_url: resourceType === "pdf" ? $("#fPdfUrl").value.trim() || null : null,
+      website_url: resourceType === "website" ? $("#fWebsiteUrl").value.trim() || null : null,
+      voice_reminder: $("#fVoiceReminder").checked,
+      daily_targets,
+    };
+
+    const saveBtn = $("#saveBtn");
+    saveBtn.disabled = true;
+    saveBtn.textContent = "Creating…";
+    try{
+      await Api.createTask(payload);
+      await loadEverything();
+      closeModal();
+      renderAll();
+      toast('Weekly task created');
+    }catch(e){
+      toast(e.message || 'Couldn\u2019t create task', true);
+    }finally{
+      saveBtn.disabled = false;
+      saveBtn.textContent = "Create task";
+    }
+  }
+
+  /* ============================================================
+     INTEL PANEL (driven by /analytics/week + /analytics/streak)
+     ============================================================ */
+  function renderIntel(){
+    const a = state.analyticsWeek;
+    if(!a){ return; }
+
+    const summary = a.summary;
+    const passRate = summary.pass_rate_pct || 0;
+
+    const circumference = 351.86;
+    const offset = circumference - (passRate/100) * circumference;
+    $("#scoreRing").style.strokeDashoffset = offset;
+    animateNumber($("#scoreNum"), Math.round(passRate));
+
+    let subtext;
+    if(summary.total_done + summary.total_missed === 0) subtext = 'No closed days yet this week';
+    else if(passRate >= 80) subtext = `<strong>Excellent</strong> — ${summary.best_day || ''} is your best day`;
+    else if(passRate >= 50) subtext = `<strong>Solid</strong> momentum, room to tighten up`;
+    else subtext = `<strong>Slipping</strong> — focus on today\u2019s targets`;
+    $("#scoreSub").innerHTML = subtext;
+
+    $("#streakNum").textContent = state.streak + (state.streak === 1 ? ' day' : ' days');
+
+    $("#statDone").textContent = summary.total_done;
+    $("#statMissed").textContent = summary.total_missed;
+
+    // week bar chart from per-day completion_pct
+    const wrap = $("#weekBars");
+    const tIdx = todayDayIndex();
+    wrap.innerHTML = a.days.map((d) => {
+      const h = Math.round((d.completion_pct/100) * 80) + (d.completion_pct>0 ? 6 : 2);
+      return `<div class="week-bar-col">
+        <div class="week-bar ${d.day_index===tIdx?'today':''}" data-h="${h}" title="${d.completion_pct}% complete"></div>
+        <div class="week-bar-label">${DAY_NAMES_SHORT[d.day_index][0]}</div>
+      </div>`;
+    }).join("");
+    requestAnimationFrame(() => {
+      wrap.querySelectorAll('.week-bar').forEach(b => { b.style.height = b.dataset.h + 'px'; });
+    });
+
+    renderInsights(a);
+  }
+
+  function renderInsights(a){
+    const insights = [];
+    const summary = a.summary;
+
+    if(summary.total_done + summary.total_missed === 0){
+      insights.push({ ico:'✨', text:'No days have closed yet this week — insights build up as days settle.' });
+    } else {
+      if(summary.total_missed > 0){
+        insights.push({ ico:'⚠️', text:`<b>${summary.total_missed} target${summary.total_missed===1?'':'s'}</b> missed this week. These count against your pass rate automatically at day rollover.` });
+      }
+      if(summary.best_day){
+        insights.push({ ico:'📈', text:`<b>${summary.best_day}</b> is your strongest day this week.` });
+      }
+      if(summary.pass_rate_pct >= 80){
+        insights.push({ ico:'🔥', text:`<b>${summary.pass_rate_pct}%</b> pass rate — this is a strong week, keep the targets steady rather than spiking them.` });
+      } else if(summary.pass_rate_pct < 40 && (summary.total_done+summary.total_missed) >= 2){
+        insights.push({ ico:'💡', text:`Pass rate is at <b>${summary.pass_rate_pct}%</b>. Consider lowering a target or two — small wins rebuild momentum faster than big misses.` });
+      }
+    }
+
+    if(state.streak >= 3){
+      insights.push({ ico:'🔥', text:`<b>${state.streak}-day streak</b> of clearing every target. One slip resets it, so today still matters.` });
+    } else if(state.streak === 0){
+      insights.push({ ico:'🌱', text:`No active streak. Clearing every target today starts a new one.` });
+    }
+
+    const pending = a.days.find(d => d.day_index === todayDayIndex());
+    if(pending && pending.target_total > 0 && pending.pending_count > 0){
+      insights.push({ ico:'⏳', text:`<b>${pending.pending_count}</b> of today\u2019s targets are still open.` });
+    }
+
+    $("#insightsList").innerHTML = insights.slice(0,5).map(i => `
+      <div class="insight-card"><span class="ico">${i.ico}</span><span>${i.text}</span></div>
+    `).join("");
+  }
+
+  function animateNumber(el, target){
+    const start = parseInt(el.textContent) || 0;
+    const dur = 900;
+    const t0 = performance.now();
+    function step(now){
+      const p = Math.min(1, (now-t0)/dur);
+      const eased = 1 - Math.pow(1-p, 3);
+      el.textContent = Math.round(start + (target-start)*eased);
+      if(p < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
+  /* ============================================================
+     RENDER: AI INSIGHTS
+     ============================================================ */
+  function renderAiInsights(){
+    const ai = state.aiInsights;
+    const el = $("#aiInsightsCard");
+    if(!el) return;
+    if(!ai){
+      el.innerHTML = `<div style="text-align:center; color:var(--text-faint); font-size:12px; padding:10px;">Loading insights…</div>`;
+      return;
+    }
+    el.innerHTML = `
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+        <div style="font-size:32px;">🤖</div>
+        <div>
+          <div style="font-weight:700; font-size:13px;">Performance Grade</div>
+          <div style="font-size:20px; font-weight:600; color:var(--signal);"><span style="border:2px solid var(--signal); padding:2px 8px; border-radius:4px;">${ai.grade}</span></div>
+        </div>
+      </div>
+      <div style="font-size:12px; color:var(--text-muted); line-height:1.6;">
+        <b>Best day:</b> ${ai.best_day}<br/>
+        <b>Worst day:</b> ${ai.worst_day}<br/>
+        <b>Pass rate:</b> ${ai.pass_rate}%<br/>
+        <b>Done:</b> ${ai.total_done} | <b>Missed:</b> ${ai.total_missed}
+      </div>
+    `;
+  }
+
+  /* ============================================================
+     RENDER: NOTIFICATIONS
+     ============================================================ */
+  function renderNotificationsPanel(){
+    const panel = $("#notificationsPanel");
+    if(!panel) return;
+    if(state.notifications.length === 0){
+      panel.innerHTML = `<div style="text-align:center; padding:20px; color:var(--text-muted); font-size:12px;">No notifications</div>`;
+      return;
+    }
+    panel.innerHTML = state.notifications.slice(0,10).map(n => `
+      <div style="padding:10px; border-bottom:1px solid var(--border-soft); cursor:pointer; ${!n.read ? 'background:var(--signal-dim);' : ''}" onclick="window.markNotificationRead('${n.id}')">
+        <div style="font-weight:600; font-size:12px;">${escapeHtml(n.title)}</div>
+        <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">${escapeHtml(n.body)}</div>
+        <div style="font-size:9px; color:var(--text-faint); margin-top:4px;">${new Date(n.created_at).toLocaleString()}</div>
+      </div>
+    `).join("");
+  }
+
+  window.markNotificationRead = async function(notifId){
+    try{
+      await Api.markNotificationRead(notifId);
+      await refreshNotifications();
+      renderNotificationsPanel();
+      toast("Marked as read");
+    }catch(e){ toast(e.message || "Error", true); }
+  };
+
+  /* ============================================================
+     PUSH NOTIFICATIONS
+     ============================================================ */
+  function urlBase64ToUint8Array(base64String){
+    if(!base64String) return new Uint8Array();
+    const padding = '='.repeat((4 - base64String.length % 4) % 4);
+    const base64 = (base64String + padding).replace(/\\-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for(let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+    return outputArray;
+  }
+
+  async function enablePushNotifications(){
+    if(!('serviceWorker' in navigator) || !('PushManager' in window)){
+      toast("Push notifications not supported on this device", true);
+      return;
+    }
+    try{
+      const perm = await Notification.requestPermission();
+      if(perm !== 'granted'){
+        toast("You denied notification permission", true);
+        return;
+      }
+      const reg = await navigator.serviceWorker.register('/service-worker.js');
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(state.vapidPublicKey || '')
+      });
+      await Api.pushSubscribe({ endpoint: sub.endpoint, keys: sub.toJSON().keys });
+      state.pushSubscribed = true;
+      toast("Push notifications enabled! You'll get reminders on your phone.");
+      updatePushUI();
+    }catch(e){
+      console.error(e);
+      toast(e.message || "Could not enable push notifications", true);
+    }
+  }
+
+  function updatePushUI(){
+    const btn = $("#enablePushBtn");
+    if(btn) btn.textContent = state.pushSubscribed ? '✓ Push enabled' : 'Enable push';
+  }
+
+  /* ============================================================
+     TTS PLAYBACK (Voice reminders)
+     ============================================================ */
+  async function playTtsMessage(text, audioUrl){
+    console.log('Playing TTS:', text, audioUrl);
+    
+    // Try to play pre-generated audio if available
+    if(audioUrl){
+      try{
+        const audio = new Audio(audioUrl);
+        audio.play().catch(e => {
+          console.log('Could not autoplay audio:', e);
+          // Fall back to speech synthesis
+          if('speechSynthesis' in window) useSpeechSynthesis(text);
+        });
+        return;
+      }catch(e){ console.error('Audio playback error:', e); }
+    }
+
+    // Fall back to browser text-to-speech
+    if('speechSynthesis' in window){
+      useSpeechSynthesis(text);
+    }
+  }
+
+  function useSpeechSynthesis(text){
+    try{
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = 0.9;
+      utterance.pitch = 1.0;
+      utterance.volume = 1.0;
+      window.speechSynthesis.speak(utterance);
+      toast('Playing voice reminder...');
+    }catch(e){ console.error('Speech synthesis error:', e); }
+  }
+
+  /* ============================================================
+     BANNER (connection / sunday prompts)
+     ============================================================ */
+  function renderBanner(){
+    const slot = $("#bannerSlot");
+    if(!state.online){
+      slot.innerHTML = `<div class="banner warn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg>
+        Can\u2019t reach the backend at <code style="font-family:var(--font-mono)">${API_BASE}</code>. Update <code style="font-family:var(--font-mono)">API_BASE</code> at the top of the script and reload.
+      </div>`;
+    } else if(state.weekData && state.weekData.is_sunday && !state.weekData.exists){
+      slot.innerHTML = `<div class="banner">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+        It\u2019s Sunday — a fresh planning day. Create this week\u2019s tasks to lock in your targets.
+      </div>`;
+    } else {
+      slot.innerHTML = '';
+    }
+  }
+
+  /* ============================================================
+     TOAST
+     ============================================================ */
+  function toast(msg, warn){
+    const el = document.createElement('div');
+    el.className = 'toast' + (warn ? ' warn' : '');
+    el.innerHTML = '<span class="dot"></span>' + msg;
+    $("#toastStack").appendChild(el);
+    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }, 2800);
+  }
+
+  /* ============================================================
+     MASTER RENDER
+     ============================================================ */
+  function renderAll(){
+    renderBanner();
+    renderWeekStrip();
+    renderTaskList();
+    renderIntel();
+    renderAiInsights();
+    updateNotificationBadge();
+  }
+
+  /* ============================================================
+     EVENT WIRING
+     ============================================================ */
+  $$('.nav-item').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.view = btn.dataset.view;
+      if(btn.dataset.view !== 'week') state.selectedDayIndex = null;
+      renderAll();
+    });
+  });
+
+  $("#newTaskBtn").addEventListener('click', openModal);
+  $("#modalClose").addEventListener('click', closeModal);
+  $("#cancelBtn").addEventListener('click', closeModal);
+  $("#saveBtn").addEventListener('click', saveNewTask);
+  $("#fResourceType").addEventListener('change', updateResourceFields);
+  $("#fVideoUrl").addEventListener('input', updateLivePreview);
+  $("#fPdfUrl").addEventListener('input', updateLivePreview);
+  $("#refreshBtn").addEventListener('click', refreshAll);
+  $("#modalOverlay").addEventListener('click', e => { if(e.target === $("#modalOverlay")) closeModal(); });
+  document.addEventListener('keydown', e => {
+    if(e.key === 'Escape' && $("#modalOverlay").classList.contains('open')) closeModal();
+  });
+
+  buildDayTargetGrid();
+
+  // periodic light refresh (analytics + streak only — cheap) every 2 minutes
+  setInterval(refreshAnalyticsOnly, 120000);
+
+  // Check for deadline reminders every minute
+  setInterval(() => {
+    if(!state.weekData || !state.token) return;
+    const now = new Date();
+    state.weekData.tasks?.forEach(task => {
+      if(!task.deadline_date) return;
+      const deadline = new Date(task.deadline_date);
+      const timeUntil = deadline - now;
+      const hoursUntil = timeUntil / (1000 * 60 * 60);
+      
+      // Remind 24 hours before, 1 hour before, and at deadline
+      if(hoursUntil <= 0.1 && hoursUntil > -1){
+        toast(`⏰ Deadline passed: ${task.title}`, false);
+      }else if(hoursUntil <= 1 && hoursUntil > 0.9){
+        toast(`⚠️ 1 hour left: ${task.title}`, false);
+      }else if(hoursUntil <= 24 && hoursUntil > 23.9){
+        toast(`📌 24 hours left: ${task.title}`, false);
+      }
+    });
+  }, 60000);
+
+  /* Admin UI wiring */
+  function openAdminModal(){
+    $("#adminOverlay").classList.add('open');
+    setTimeout(()=> $("#adminPassword").focus(), 80);
+  }
+  function closeAdminModal(){
+    $("#adminOverlay").classList.remove('open');
+    $("#adminPassword").value = '';
+  }
+  function isAdmin(){ return localStorage.getItem(ADMIN_KEY) === '1'; }
+  function setAdmin(val){ localStorage.setItem(ADMIN_KEY, val ? '1' : '0'); renderAdminState(); }
+  function renderAdminState(){
+    const profileBtn = $("#profileBtn");
+    if(!profileBtn) return;
+    profileBtn.classList.toggle('active', isAdmin());
+    profileBtn.title = isAdmin() ? 'Admin (unlocked)' : 'Profile';
+  }
+
+  $("#profileBtn").addEventListener('click', () => {
+    if(isAdmin()){
+      // toggle off admin
+      if(confirm('Lock admin mode?')) setAdmin(false);
+    } else {
+      openAdminModal();
+    }
+  });
+  $("#adminClose").addEventListener('click', closeAdminModal);
+  $("#adminCancel").addEventListener('click', closeAdminModal);
+  $("#adminSubmit").addEventListener('click', () => {
+    const v = $("#adminPassword").value || '';
+    if(v === ADMIN_PASSWORD){ setAdmin(true); closeAdminModal(); toast('Admin unlocked'); }
+    else { toast('Wrong password', true); }
+  });
+  $("#adminPassword").addEventListener('keydown', (e)=>{ if(e.key === 'Enter') $("#adminSubmit").click(); });
+
+  // Notification panel toggle
+  const notifToggle = $("#notificationToggle");
+  const notifPanel = $("#notificationsPanel");
+  if(notifToggle && notifPanel){
+    notifToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      notifPanel.style.display = notifPanel.style.display === 'none' ? 'block' : 'none';
+      if(notifPanel.style.display === 'block') renderNotificationsPanel();
+    });
+  }
+
+  // Enable push notifications button
+  const enablePushBtn = $("#enablePushBtn");
+  if(enablePushBtn) enablePushBtn.addEventListener('click', enablePushNotifications);
+
+  // reflect admin state on load
+  renderAdminState();
+
+  // periodic light refresh (analytics + streak only — cheap) every 2 minutes
+  setInterval(refreshAnalyticsOnly, 120000);
+
+  // periodic notification refresh every 30 seconds
+  setInterval(refreshNotifications, 30000);
+
+  // Register service worker for push notifications
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.register('/service-worker.js').catch(e => console.log('SW registration failed:', e));
+
+    // Listen for messages from service worker (e.g., TTS to play)
+    navigator.serviceWorker.addEventListener('message', event => {
+      console.log('Message from SW:', event.data);
+      if(event.data && event.data.action === 'play_tts'){
+        playTtsMessage(event.data.text, event.data.audio_url);
+      }
+    });
+  }
+
+  /* ============================================================
+     INIT
+     ============================================================ */
+  playIntro();
+
+})();
+</script>
+</body>
+</html>
